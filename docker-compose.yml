@@ -1,0 +1,24 @@
+# Jenkins and the Address Lens it tests, side by side.
+#   JENKINS_ADMIN_PASSWORD=choose-one docker compose up --build
+#   Jenkins: http://localhost:8090 (admin / the password above) → address-lens-e2e → Build
+services:
+  address-lens:
+    # Built straight from the service's repository: the tests run against the real code.
+    build: https://github.com/Jest-Test-Team/address-lens.git#main
+    environment:
+      LOOKUPS_PER_MINUTE: "60"
+    ports: ["8080:8080"]
+
+  jenkins:
+    build: ci/jenkins
+    environment:
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD}
+      REPO_URL: ${REPO_URL:-https://github.com/estateangela/address-lens-e2e.git}
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - .:/src:ro # lets REPO_URL=file:///src test uncommitted local changes
+    ports: ["8090:8080"]
+    depends_on: [address-lens]
+
+volumes:
+  jenkins_home:

@@ -1,0 +1,34 @@
+jenkins:
+  systemMessage: "address-lens-e2e: local Jenkins, configured as code"
+  numExecutors: 1
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+jobs:
+  - script: |
+      pipelineJob('address-lens-e2e') {
+        description('API, UI and latency tests for Address Lens, with failures triaged.')
+        parameters {
+          stringParam('BASE_URL', 'http://address-lens:8080', 'The Address Lens to test')
+          booleanParam('OWN_INSTANCE', true, 'Allow provider lookups and the rate-limit test')
+          stringParam('P95_BUDGET_MS', '300', 'Fail if a cheap endpoint p95 exceeds this')
+        }
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url(System.getenv('REPO_URL')) }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+      }
