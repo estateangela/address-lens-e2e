@@ -16,7 +16,7 @@ automation issue or an environment issue, with the rule that decided it.
 
 | Area | Tests | Examples |
 |---|---|---|
-| API contract | 18 | every refusal (empty, too long, unknown network, unknown field, malformed JSON, body over 4 KB) with its exact message; invalid addresses come back explained and are **never sent to a provider**; security headers; `no-store` caching |
+| API contract | 20 | every refusal (empty, too long, unknown network, unknown field, malformed JSON, body over 4 KB) with its exact message; invalid addresses come back explained and are **never sent to a provider**; security headers; `no-store` caching |
 | Real lookups (`@provider`) | 4 | a sanctioned TRON address is flagged by OFAC with an official-source rating and a working OFAC link; results are ordered with answers first; an EVM address in lower case hits the same cache entry |
 | UI | 5 | the typo example explains the checksum and shows no provider card; Enter submits; blank input does nothing; fits a 375 px screen; no CSP violations |
 | UI against a misbehaving API | 5 | a 500 and a non-JSON 502 are shown to the user; loading state and disabled button while a lookup runs; an unknown status is shown as-is and never as "safe"; API text containing HTML is shown as text, not run |
@@ -47,7 +47,7 @@ and run everywhere.
 | Verdict | Decided by |
 |---|---|
 | environment | the health probe failed before the run; connection refused or reset; the target answered 429/502/503/504; a rate-limited test ran out of time |
-| automation | the test's own code threw; a selector matched several elements; an element never appeared **while the page had no JavaScript errors and no failed API calls** |
+| automation | a test file failed to load; the test's own code threw; a selector matched several elements; an element never appeared **while the page had no JavaScript errors and no failed API calls** |
 | product | the page threw or its API call failed; the target answered with the wrong value |
 | review | a plain timeout, a known defect that stopped reproducing, or no rule matched |
 
@@ -61,8 +61,11 @@ known bug is never counted as new.
 
 ## What the tests found
 
-- **A product defect.** `GET /api/lookup` returns `404`, not `405 Method Not Allowed`: Go's router
-  sends it to the static file handler registered on `GET /`. Recorded as a known issue.
+- **A product defect, now fixed.** `GET /api/lookup` returned `404`, not `405 Method Not Allowed`:
+  Go's router sent it to the static file handler registered on `GET /`, and `PUT` got an `Allow`
+  header listing `GET`. It was tracked here with `test.fail()` until
+  [Address Lens PR #2](https://github.com/Jest-Test-Team/address-lens/pull/2) fixed it; the tests
+  now check for `405` with `Allow: POST`.
 - **An automation bug, caught by the triage.** The first version filtered result cards by the text
   "OFAC", but GoPlus's card mentions OFAC in its caveat, so the selector matched two cards. The
   triage labelled it `ambiguous-selector`; the fix filters on the card's title.
@@ -70,6 +73,9 @@ known bug is never counted as new.
   right after it had its lookups refused and timed out. Fixes: lookups wait out `Retry-After` and
   extend their own timeout; a rate-limited timeout is an environment verdict; Jenkins disallows
   concurrent builds.
+- **A broken test file once reported "0 failed".** A spec that doesn't parse loads no tests, and the
+  first triage report counted that as a clean run. The reporter now records load errors as
+  automation failures.
 - **The latency script once timed refusals.** Right after a test run, every lookup it measured was a
   fast `429`. It now waits out a 429 and measures again, and fails on server errors.
 
@@ -155,7 +161,8 @@ UI 測試的 fixture 會記錄每個測試期間的 JS 錯誤、CSP 違規和失
 
 ### 測試找到的問題
 
-- **產品 bug**：`GET /api/lookup` 回 `404` 而不是 `405`。用 `test.fail()` 標成已知問題；修好的那天，測試會失敗提醒你拿掉標記。
+- **產品 bug，已修好**：`GET /api/lookup` 回 `404` 而不是 `405`。先用 `test.fail()` 標成已知問題，之後在 [Address Lens PR #2](https://github.com/Jest-Test-Team/address-lens/pull/2) 修好，測試改成檢查 `405` 和 `Allow: POST`。
+- **測試檔壞掉時曾顯示「0 個失敗」**：語法錯誤的測試檔一個測試都載入不了，分類報告卻當成全部通過。現在載入失敗會被判為自動化問題。
 - **自動化 bug，被分類系統抓到**：選擇器用「OFAC」文字找卡片，但 GoPlus 的卡片說明裡也有 OFAC，對到兩張。分類判定為 `ambiguous-selector`。
 - **連續執行會互相干擾**：限流測試會把這一分鐘的額度用完，緊接著的下一輪就被擋。修法：等待 `Retry-After` 並延長時限、被限流後逾時判為環境問題、Jenkins 禁止同時執行兩個 build。
 - **延遲腳本曾經在量 429**：剛跑完測試時量到的全是很快的拒絕。現在遇到 429 會等它解除再重量。

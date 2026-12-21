@@ -33,12 +33,13 @@ test.describe("service endpoints", () => {
     expect(res.headers()["cache-control"]).toBe("no-store");
   });
 
-  test("lookup answers other methods with 405", async ({ request }) => {
-    // Known defect, found by this test: GET /api/lookup falls through to the static file handler
-    // ("GET /") and returns 404. test.fail() keeps it visible: when it is fixed, this test
-    // "unexpectedly passes" and the marker has to come off.
-    test.fail(true, "known: GET /api/lookup returns 404, not 405");
-    const res = await request.get("/api/lookup", { failOnStatusCode: false });
-    expect(res.status()).toBe(405);
-  });
+  // Found by this suite: GET /api/lookup used to fall through to the static files and answer 404.
+  // Tracked with test.fail() until Address Lens fixed it.
+  for (const method of ["GET", "PUT", "DELETE"]) {
+    test(`lookup answers ${method} with 405 and Allow: POST`, async ({ request }) => {
+      const res = await request.fetch("/api/lookup", { method, failOnStatusCode: false });
+      expect(res.status()).toBe(405);
+      expect(res.headers()["allow"]).toBe("POST");
+    });
+  }
 });

@@ -10,6 +10,7 @@ export default class TriageReporter {
     this.outputDir = options.outputDir || "results";
     this.failures = [];
     this.counts = { passed: 0, failed: 0, skipped: 0, known: 0 };
+    this.loadErrors = [];
     this.known = [];
   }
 
@@ -49,6 +50,12 @@ export default class TriageReporter {
     });
   }
 
+  // Errors outside any test, such as a spec file that doesn't parse. Without this, a suite that
+  // loaded nothing would report "0 failed".
+  onError(error) {
+    this.loadErrors.push(stripAnsi(error.message || String(error)).split("\n")[0]);
+  }
+
   onEnd() {
     const probe = readProbe(this.outputDir);
     const verdicts = this.failures.map((f) => ({ ...f, ...classify({ ...f, probe }) }));
@@ -58,6 +65,10 @@ export default class TriageReporter {
       path.join(this.outputDir, "triage.json"),
       JSON.stringify({ target: probe, counts: this.counts, failures: verdicts, known: this.known }, null, 2),
     );
+    for (const e of this.loadErrors) {
+      this.counts.failed++;
+      byCategory.automation.push({ title: "the suite did not load", file: "", rule: "load-error", why: "a test file failed to load, so its tests never ran", message: e });
+    }
     writeFileSync(path.join(this.outputDir, "triage.md"), markdown(probe, this.counts, byCategory, this.known));
     const line = CATEGORIES.map((c) => `${c} ${byCategory[c].length}`).join(" · ");
     const known = this.counts.known ? ` · ${this.counts.known} known issue(s)` : "";
