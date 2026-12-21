@@ -1,0 +1,78 @@
+name: e2e
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 1 * * *" # daily, against the public site
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Everything, including real provider lookups and the rate-limit test, against an Address Lens
+  # built from its repository's main branch for this run.
+  own-instance:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: http://localhost:8080
+      OWN_INSTANCE: "1"
+      P95_BUDGET_MS: "300"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start Address Lens from source
+        run: |
+          docker build -t address-lens https://github.com/Jest-Test-Team/address-lens.git#main
+          docker run -d --name address-lens -p 8080:8080 -e LOOKUPS_PER_MINUTE=60 address-lens
+          # Wait until the OFAC list is loaded: the sanctioned-address tests depend on it.
+          for i in $(seq 1 90); do
+            docker logs address-lens 2>&1 | grep -q 'ofac list loaded' && exit 0
+            sleep 2
+          done
+          docker logs address-lens; exit 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:unit
+      - run: npx playwright test
+      - run: node scripts/latency.js
+      - name: Triage summary
+        if: always()
+        run: cat results/triage.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-own-instance
+          path: results/
+
+  # The live site, with only the tests that never reach a provider: its Chainabuse key allows
+  # about 10 calls a month, and its rate limit is 10 lookups a minute.
+  public-site:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      BASE_URL: https://address-lens.onrender.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - run: node scripts/latency.js
+      - name: Triage summary
+        if: always()
+        run: cat results/triage.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-public-site
+          path: results/
